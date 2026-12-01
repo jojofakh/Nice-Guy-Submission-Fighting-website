@@ -1,6 +1,6 @@
 # NGSF Gym Management Website
 
-**CS 499 · Milestone 2: React UI Prototype**
+**CS 499 · Milestone 3: React Application Enhancement & Backend Integration**
 
 ### Live Prototype URL
 
