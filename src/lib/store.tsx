@@ -1,35 +1,21 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import {
-  initialAccounts,
-  initialAnnouncements,
-  initialAttendance,
-  initialClasses,
-  initialProfiles,
-  type Account,
-  type AttendanceRow,
-} from "@/data/mock-data";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { api, readToken, writeToken } from "@/lib/api";
 import type { Profile } from "@/lib/auth";
 import { safeNextPath } from "@/lib/auth";
 import { gymToday, isIsoDate } from "@/lib/gym-time";
-import {
-  isAnnouncementCategory,
-  type ActionState,
-  type Announcement,
-  type AttendanceRecord,
-  type GymClass,
-  type RosterMember,
-} from "@/lib/portal";
+import type { ActionState, Announcement, AttendanceRecord, GymClass, RosterMember } from "@/lib/portal";
 import { useRouter } from "@/lib/router";
-import { filters } from "@/lib/schedule";
 
 /**
- * The app's data layer. All mock data is held in useState here and shared
- * through context, so a change made on one screen (an admin cancelling a
- * class) shows up everywhere else (the member schedule) straight away.
+ * The app's data layer. Data lives in PostgreSQL behind the Express API in
+ * server/. After sign-in DataProvider loads what the signed-in person may see
+ * into useState and shares it through context, so the pages can read it
+ * without waiting. Every change is sent to the API first, and the screen is
+ * updated from what the database saved.
  *
- * The write functions keep the (previousState, formData) shape of the
- * original Server Actions, so the forms use them with React's useActionState
- * exactly as before. Validation rules are the same as the real site's.
+ * The write functions keep the (previousState, formData) shape, so the forms
+ * use them with React's useActionState. The server checks every field and
+ * sends back the same error messages the prototype showed.
  */
 
 export type AuthFormState = {
@@ -42,57 +28,77 @@ export type AuthFormState = {
   fullName?: string;
 };
 
+/** One attendance row as the API returns it. */
+type AttendanceRow = {
+  memberId: string;
+  classId: string;
+  /** YYYY-MM-DD */
+  classDate: string;
+  recordedAt: string;
+  recordedBy: string;
+};
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const PHONE = /^[0-9+()\-.\s]{7,30}$/;
-const PASSWORD_MIN = 8;
-const PASSWORD_MAX = 72;
-const validTags = new Set<string>(filters.map((f) => f.key).filter((k) => k !== "all"));
-const SESSION_KEY = "ngsf-session";
 
 const text = (form: FormData, key: string) => {
   const value = form.get(key);
   return typeof value === "string" ? value.trim() : "";
 };
 
-const newId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
-const now = () => new Date().toISOString();
-
-function passwordProblem(password: string): string | undefined {
-  if (password.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`;
-  if (new TextEncoder().encode(password).length > PASSWORD_MAX) return `Keep it under ${PASSWORD_MAX} characters.`;
-  return undefined;
-}
-
-/** Remembers who is signed in for this browser tab, so a refresh keeps you logged in. */
-function readSession(): string | null {
-  try {
-    return sessionStorage.getItem(SESSION_KEY);
-  } catch {
-    return null;
-  }
-}
+/** Reads a File into a data URL, which is how photos are stored in the database. */
+const toDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 
 function useStoreValue() {
   const router = useRouter();
 
-  const [accounts, setAccounts] = useState<Account[]>(initialAccounts);
-  const [profiles, setProfiles] = useState<Profile[]>(initialProfiles);
-  const [classes, setClasses] = useState<GymClass[]>(initialClasses);
-  const [announcements, setAnnouncements] = useState<Announcement[]>(initialAnnouncements);
-  const [attendance, setAttendance] = useState<AttendanceRow[]>(initialAttendance);
-  const [sessionId, setSessionId] = useState<string | null>(readSession);
+  const [currentProfile, setCurrentProfile] = useState<Profile | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [classes, setClasses] = useState<GymClass[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  /** False until we know whether this tab is signed in (and its data has loaded). */
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      if (sessionId) sessionStorage.setItem(SESSION_KEY, sessionId);
-      else sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Private browsing can block storage; the session then lasts until refresh.
+  /** Loads everything the signed-in person may see. */
+  const loadAll = useCallback(async () => {
+    // Signed out: nothing to load (the await keeps every state update asynchronous).
+    const me = readToken() ? await api<Profile>("/me") : await Promise.resolve(null);
+    if (!me?.ok || !me.data) {
+      if (me?.status === 401) writeToken(null);
+      else if (me) setLoadError(me.error ?? "Could not load your account.");
+      setCurrentProfile(null);
+      setReady(true);
+      return;
     }
-  }, [sessionId]);
+    const isAdmin = me.data.role === "admin";
+    const [cls, posts, att, people] = await Promise.all([
+      api<GymClass[]>("/classes"),
+      api<Announcement[]>("/announcements"),
+      api<AttendanceRow[]>("/attendance"),
+      isAdmin ? api<Profile[]>("/profiles") : Promise.resolve(null),
+    ]);
+    setClasses(cls.data ?? []);
+    setAnnouncements(posts.data ?? []);
+    setAttendance(att.data ?? []);
+    setProfiles(people?.data ?? [me.data]);
+    setCurrentProfile(me.data);
+    setLoadError(cls.ok && posts.ok && att.ok ? null : "Some data could not be loaded. Refresh to try again.");
+    setReady(true);
+  }, []);
 
-  const currentProfile = profiles.find((p) => p.id === sessionId) ?? null;
+  // Load once on start-up (from a callback, so the updates land after this render).
+  useEffect(() => {
+    void Promise.resolve().then(loadAll);
+  }, [loadAll]);
+
+  const sessionId = currentProfile?.id ?? null;
 
   // ---------------------------------------------------------------------------
   // Reads
@@ -159,60 +165,40 @@ function useStoreValue() {
   // Accounts
   // ---------------------------------------------------------------------------
 
-  function signUp(_prev: AuthFormState, form: FormData): AuthFormState {
+  async function finishSignIn(token: string, role: Profile["role"], next: string) {
+    writeToken(token);
+    setReady(false);
+    await loadAll();
+    router.push(safeNextPath(next, role === "admin" ? "/admin" : "/dashboard"));
+  }
+
+  async function signUp(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
     const fullName = text(form, "fullName").slice(0, 120);
     const email = text(form, "email").toLowerCase();
-    const password = String(form.get("password") ?? "");
-    const agreed = form.get("agree") === "on";
-
-    const fieldErrors: AuthFormState["fieldErrors"] = {};
-    if (!fullName) fieldErrors.fullName = "Tell us your name.";
-    if (!EMAIL.test(email)) fieldErrors.email = "Enter a valid email address.";
-    const weak = passwordProblem(password);
-    if (weak) fieldErrors.password = weak;
-    if (!agreed) fieldErrors.agree = "Please agree to the gym policies to continue.";
-    if (Object.keys(fieldErrors).length > 0) return { fieldErrors, email, fullName };
-
-    if (accounts.some((a) => a.email === email)) {
-      return { fieldErrors: { email: "An account with that email already exists." }, email, fullName };
-    }
-
-    // New accounts are always members; admin access is assigned by staff.
-    const profile: Profile = {
-      id: newId("user"),
-      email,
+    const result = await api<{ token: string; profile: Profile }>("/auth/signup", "POST", {
       fullName,
-      role: "member",
-      createdAt: now(),
-      birthDate: null,
-      phone: "",
-      emergencyContactName: "",
-      emergencyContactPhone: "",
-      avatarPath: null,
-    };
-    setProfiles((prev) => [...prev, profile]);
-    setAccounts((prev) => [...prev, { profileId: profile.id, email, password }]);
-    setSessionId(profile.id);
-    router.push("/dashboard");
+      email,
+      password: String(form.get("password") ?? ""),
+      agree: form.get("agree") === "on",
+    });
+    if (!result.ok || !result.data) return { error: result.error, fieldErrors: result.fieldErrors, email, fullName };
+    await finishSignIn(result.data.token, result.data.profile.role, "/dashboard");
     return {};
   }
 
-  function signIn(_prev: AuthFormState, form: FormData): AuthFormState {
+  async function signIn(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
     const email = text(form, "email").toLowerCase();
     const password = String(form.get("password") ?? "");
     if (!EMAIL.test(email) || !password) return { error: "Enter your email and password.", email };
 
-    const account = accounts.find((a) => a.email === email && a.password === password);
-    if (!account) return { error: "That email and password do not match an account.", email };
-
-    const profile = profiles.find((p) => p.id === account.profileId);
-    setSessionId(account.profileId);
-    const fallback = profile?.role === "admin" ? "/admin" : "/dashboard";
-    router.push(safeNextPath(form.get("next"), fallback));
+    const result = await api<{ token: string; profile: Profile }>("/auth/login", "POST", { email, password });
+    if (!result.ok || !result.data) return { error: result.error, email };
+    const next = form.get("next");
+    await finishSignIn(result.data.token, result.data.profile.role, typeof next === "string" ? next : "");
     return {};
   }
 
-  function requestPasswordReset(_prev: AuthFormState, form: FormData): AuthFormState {
+  async function requestPasswordReset(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
     const email = text(form, "email").toLowerCase();
     if (!EMAIL.test(email)) return { fieldErrors: { email: "Enter a valid email address." }, email };
     return {
@@ -220,20 +206,25 @@ function useStoreValue() {
     };
   }
 
-  function updatePassword(_prev: AuthFormState, form: FormData): AuthFormState {
+  async function updatePassword(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
     const password = String(form.get("password") ?? "");
     const confirm = String(form.get("confirm") ?? "");
-    const weak = passwordProblem(password);
-    if (weak) return { fieldErrors: { password: weak } };
     if (password !== confirm) return { fieldErrors: { confirm: "Passwords do not match." } };
 
-    setAccounts((prev) => prev.map((a) => (a.profileId === sessionId ? { ...a, password } : a)));
+    const result = await api("/auth/password", "PUT", { password });
+    if (!result.ok) return { error: result.error, fieldErrors: result.fieldErrors };
     router.push("/dashboard?password=updated");
     return {};
   }
 
-  function signOut() {
-    setSessionId(null);
+  async function signOut() {
+    await api("/auth/logout", "POST");
+    writeToken(null);
+    setCurrentProfile(null);
+    setProfiles([]);
+    setClasses([]);
+    setAnnouncements([]);
+    setAttendance([]);
     router.push("/login");
   }
 
@@ -241,71 +232,63 @@ function useStoreValue() {
   // Classes
   // ---------------------------------------------------------------------------
 
-  function saveClass(_prev: ActionState, form: FormData): ActionState {
+  async function saveClass(_prev: ActionState, form: FormData): Promise<ActionState> {
     const id = text(form, "id");
-    const day = Number(text(form, "day"));
-    const time = text(form, "time").slice(0, 5);
-    const name = text(form, "name");
-    const label = text(form, "label");
-    const status = text(form, "status") === "cancelled" ? "cancelled" : "scheduled";
-    const tags = form.getAll("tags").filter((t): t is string => typeof t === "string" && validTags.has(t));
+    const body = {
+      day: Number(text(form, "day")),
+      time: text(form, "time"),
+      name: text(form, "name"),
+      label: text(form, "label"),
+      status: text(form, "status"),
+      tags: form.getAll("tags").filter((t): t is string => typeof t === "string"),
+    };
+    const result = id
+      ? await api<GymClass>(`/classes/${encodeURIComponent(id)}`, "PUT", body)
+      : await api<GymClass>("/classes", "POST", body);
+    if (!result.ok || !result.data) return { error: result.error, fieldErrors: result.fieldErrors };
 
-    const fieldErrors: Record<string, string> = {};
-    if (id && !classes.some((c) => c.id === id)) return { error: "That class no longer exists." };
-    if (!Number.isInteger(day) || day < 1 || day > 7) fieldErrors.day = "Pick a day.";
-    if (!TIME.test(time)) fieldErrors.time = "Enter a start time.";
-    if (!name) fieldErrors.name = "Give the class a name.";
-    else if (name.length > 80) fieldErrors.name = "Keep it under 80 characters.";
-    if (label.length > 40) fieldErrors.label = "Keep it under 40 characters.";
-    if (tags.length === 0) fieldErrors.tags = "Pick at least one program so members can filter for it.";
-    if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
-
-    const row = { day, startsAt: `${time}:00`, name, tags: tags as GymClass["tags"], label: label || null, status } as const;
-    if (id) setClasses((prev) => prev.map((c) => (c.id === id ? { ...c, ...row } : c)));
-    else setClasses((prev) => [...prev, { id: newId("class"), ...row }]);
-
+    const saved = result.data;
+    setClasses((prev) => (id ? prev.map((c) => (c.id === id ? saved : c)) : [...prev, saved]));
     router.push(`/admin/classes?saved=${id ? "updated" : "added"}`);
     return {};
   }
 
-  function setClassStatus(form: FormData) {
+  async function setClassStatus(form: FormData) {
     const id = text(form, "id");
-    const status = text(form, "status");
-    if (status !== "scheduled" && status !== "cancelled") return;
-    setClasses((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
+    const result = await api<GymClass>(`/classes/${encodeURIComponent(id)}`, "PATCH", { status: text(form, "status") });
+    if (result.ok && result.data) {
+      const saved = result.data;
+      setClasses((prev) => prev.map((c) => (c.id === id ? saved : c)));
+    } else {
+      window.alert(result.error ?? "Could not update the class.");
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Announcements
   // ---------------------------------------------------------------------------
 
-  function saveAnnouncement(_prev: ActionState, form: FormData): ActionState {
+  async function saveAnnouncement(_prev: ActionState, form: FormData): Promise<ActionState> {
     const id = text(form, "id");
-    const title = text(form, "title");
-    const body = text(form, "body");
-    const category = text(form, "category");
+    const body = { title: text(form, "title"), body: text(form, "body"), category: text(form, "category") };
+    const result = id
+      ? await api<Announcement>(`/announcements/${encodeURIComponent(id)}`, "PUT", body)
+      : await api<Announcement>("/announcements", "POST", body);
+    if (!result.ok || !result.data) return { error: result.error, fieldErrors: result.fieldErrors };
 
-    const fieldErrors: Record<string, string> = {};
-    if (id && !announcements.some((a) => a.id === id)) return { error: "That announcement no longer exists." };
-    if (!title) fieldErrors.title = "Add a title.";
-    else if (title.length > 120) fieldErrors.title = "Keep it under 120 characters.";
-    if (!body) fieldErrors.body = "Write the message members will see.";
-    else if (body.length > 2000) fieldErrors.body = "Keep it under 2,000 characters.";
-    if (!isAnnouncementCategory(category)) fieldErrors.category = "Pick a category.";
-    if (Object.keys(fieldErrors).length > 0 || !isAnnouncementCategory(category)) return { fieldErrors };
-
-    if (id) {
-      setAnnouncements((prev) => prev.map((a) => (a.id === id ? { ...a, title, body, category, updatedAt: now() } : a)));
-    } else {
-      setAnnouncements((prev) => [{ id: newId("post"), title, body, category, publishedAt: now(), updatedAt: null }, ...prev]);
-    }
-
+    const saved = result.data;
+    setAnnouncements((prev) => (id ? prev.map((a) => (a.id === id ? saved : a)) : [saved, ...prev]));
     router.push(`/admin/announcements?saved=${id ? "updated" : "published"}`);
     return {};
   }
 
-  function deleteAnnouncement(form: FormData) {
+  async function deleteAnnouncement(form: FormData) {
     const id = text(form, "id");
+    const result = await api(`/announcements/${encodeURIComponent(id)}`, "DELETE");
+    if (!result.ok && result.status !== 404) {
+      window.alert(result.error ?? "Could not delete the announcement.");
+      return;
+    }
     setAnnouncements((prev) => prev.filter((a) => a.id !== id));
     router.push("/admin/announcements?saved=deleted");
   }
@@ -315,7 +298,7 @@ function useStoreValue() {
   // ---------------------------------------------------------------------------
 
   /** Replaces the roster for one class on one date. */
-  function saveAttendance(_prev: ActionState, form: FormData): ActionState {
+  async function saveAttendance(_prev: ActionState, form: FormData): Promise<ActionState> {
     const classId = text(form, "classId");
     const date = text(form, "date");
     const memberIds = form.getAll("present").filter((v): v is string => typeof v === "string");
@@ -323,13 +306,12 @@ function useStoreValue() {
     if (!classes.some((c) => c.id === classId) || !isIsoDate(date)) return { error: "Pick a class and date first." };
     if (date > gymToday()) return { error: "Attendance cannot be recorded for a future date." };
 
-    const recordedAt = now();
-    setAttendance((prev) => [
-      ...prev.filter((r) => !(r.classId === classId && r.classDate === date)),
-      ...memberIds.map((memberId) => ({ memberId, classId, classDate: date, recordedAt, recordedBy: sessionId ?? "" })),
-    ]);
+    const result = await api<AttendanceRow[]>("/attendance", "PUT", { classId, date, memberIds });
+    if (!result.ok || !result.data) return { error: result.error };
 
-    const n = memberIds.length;
+    const saved = result.data;
+    setAttendance((prev) => [...prev.filter((r) => !(r.classId === classId && r.classDate === date)), ...saved]);
+    const n = saved.length;
     return { ok: true, message: `Saved. ${n} ${n === 1 ? "member" : "members"} marked present.` };
   }
 
@@ -337,52 +319,45 @@ function useStoreValue() {
   // Own profile
   // ---------------------------------------------------------------------------
 
-  const updateMe = (changes: Partial<Profile>) =>
-    setProfiles((prev) => prev.map((p) => (p.id === sessionId ? { ...p, ...changes } : p)));
+  /** Puts the saved profile into both the signed-in slot and the roster. */
+  function storeMe(profile: Profile) {
+    setCurrentProfile(profile);
+    setProfiles((prev) => prev.map((p) => (p.id === profile.id ? profile : p)));
+  }
 
-  function saveProfile(_prev: ActionState, form: FormData): ActionState {
-    const fullName = text(form, "fullName");
-    const birthDate = text(form, "birthDate");
-    const phone = text(form, "phone");
-    const emergencyName = text(form, "emergencyName");
-    const emergencyPhone = text(form, "emergencyPhone");
-
-    const fieldErrors: Record<string, string> = {};
-    if (!fullName) fieldErrors.fullName = "Enter your name.";
-    else if (fullName.length > 120) fieldErrors.fullName = "Keep it under 120 characters.";
-    if (birthDate) {
-      if (!isIsoDate(birthDate) || birthDate < "1900-01-01") fieldErrors.birthDate = "Enter a valid date.";
-      else if (birthDate > gymToday()) fieldErrors.birthDate = "Birth date cannot be in the future.";
-    }
-    if (phone && !PHONE.test(phone)) fieldErrors.phone = "Enter a valid phone number.";
-    if (emergencyName.length > 120) fieldErrors.emergencyName = "Keep it under 120 characters.";
-    if (emergencyPhone && !PHONE.test(emergencyPhone)) fieldErrors.emergencyPhone = "Enter a valid phone number.";
-    if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
-
-    updateMe({
-      fullName,
-      birthDate: birthDate || null,
-      phone,
-      emergencyContactName: emergencyName,
-      emergencyContactPhone: emergencyPhone,
+  async function saveProfile(_prev: ActionState, form: FormData): Promise<ActionState> {
+    const result = await api<Profile>("/me", "PUT", {
+      fullName: text(form, "fullName"),
+      birthDate: text(form, "birthDate"),
+      phone: text(form, "phone"),
+      emergencyName: text(form, "emergencyName"),
+      emergencyPhone: text(form, "emergencyPhone"),
     });
+    if (!result.ok || !result.data) return { error: result.error, fieldErrors: result.fieldErrors };
+    storeMe(result.data);
     return { ok: true, message: "Profile saved." };
   }
 
-  function savePhoto(_prev: ActionState, form: FormData): ActionState {
+  async function savePhoto(_prev: ActionState, form: FormData): Promise<ActionState> {
     const photo = form.get("photo");
     if (!(photo instanceof File) || photo.size === 0) return { error: "Choose a photo first." };
     if (photo.type !== "image/jpeg") return { error: "That file is not a supported image." };
-    // Kept in the browser only: an object URL points at the resized image in memory.
-    updateMe({ avatarPath: URL.createObjectURL(photo) });
+
+    const result = await api<Profile>("/me/photo", "PUT", { photo: await toDataUrl(photo) });
+    if (!result.ok || !result.data) return { error: result.error };
+    storeMe(result.data);
     return { ok: true, message: "Photo updated." };
   }
 
-  function removePhoto() {
-    updateMe({ avatarPath: null });
+  async function removePhoto() {
+    const result = await api<Profile>("/me/photo", "PUT", { photo: null });
+    if (result.ok && result.data) storeMe(result.data);
+    else window.alert(result.error ?? "Could not remove the photo.");
   }
 
   return {
+    ready,
+    loadError,
     currentProfile,
     classes: sortedClasses,
     announcements: sortedAnnouncements,

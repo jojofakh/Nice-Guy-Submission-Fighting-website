@@ -8,10 +8,12 @@
 
 A front-end React prototype of the Nice Guy Submission Fighting website: the
 public site (home, classes, schedule, pricing, contact, checkout), sign-in and
-registration, the member portal, and the admin portal. It runs entirely on
-mock data held in React state, so every form and button works and the screens
-update immediately, but nothing is saved to a server yet. Refreshing the page
-restores the starting data (you stay signed in for the browser tab).
+registration, the member portal, and the admin portal. Accounts, classes,
+announcements, attendance and profiles are stored in a **PostgreSQL** database
+behind an **Express** REST API (`server/`), so changes are saved and survive a
+refresh or a restart. The public pages (home, classes, schedule, pricing) are
+static and work without the server; the GitHub Pages copy has no server, so its
+sign-in and portals will not work.
 
 **Demo accounts** (also listed on the login screen):
 
@@ -27,20 +29,52 @@ on the admin attendance roster and "Newest accounts" table right away.
 
 ## Setup & Run Instructions
 
-Requires [Node.js](https://nodejs.org/) 20.19 or newer.
+Requires [Node.js](https://nodejs.org/) 20.19 or newer and a running
+PostgreSQL server (for example [Postgres.app](https://postgresapp.com/) on a Mac).
+
+**1. Install**
 
 ```bash
 git clone https://github.com/jojofakh/Nice-Guy-Submission-Fighting-website.git
 cd Nice-Guy-Submission-Fighting-website
 npm install
+cd server
+npm install
+```
+
+**2. Connect to PostgreSQL.** In `server/`, copy `.env.example` to `.env` and
+put your PostgreSQL password in `PGPASSWORD`. `.env` is git-ignored.
+
+**3. Create the database** (still in `server/`). This creates the `ngsf`
+database, builds the tables from `schema.sql`, and loads `seed.sql`. Running it
+again resets everything to the starting data.
+
+```bash
+npm run setup
+```
+
+**4. Start the API** (still in `server/`; leave this terminal running):
+
+```bash
+npm start
+```
+
+**5. Start the website** in a second terminal, from the project folder:
+
+```bash
 npm run dev
 ```
 
 Open the URL Vite prints (http://localhost:5173/Nice-Guy-Submission-Fighting-website/).
+Vite forwards every `/api` request to the Express server on port 3001. If 3001
+is taken, start the API with `PORT=3002 npm start` and the site with
+`API_PORT=3002 npm run dev`.
 
 | Command             | What it does                                         |
 | ------------------- | ---------------------------------------------------- |
 | `npm run dev`       | Start the Vite dev server with hot reload            |
+| `npm run setup` (in `server/`) | Create or reset the PostgreSQL database |
+| `npm start` (in `server/`)     | Run the Express API on port 3001        |
 | `npm run build`     | Type-check, then build the production site to `dist/` |
 | `npm run preview`   | Serve the production build locally                   |
 | `npm run lint`      | ESLint (TypeScript + React Hooks rules)              |
@@ -63,7 +97,9 @@ Open the URL Vite prints (http://localhost:5173/Nice-Guy-Submission-Fighting-web
 
 - **Vite** + **React 19** + **TypeScript**
 - **Tailwind CSS v4** (via `@tailwindcss/vite`); colour and font tokens are in `src/index.css`
-- No back end yet: mock data + React state (`useState`, context)
+- **Express 5** REST API with **node-postgres** (`pg`) in `server/`
+- **PostgreSQL** (pgcrypto for bcrypt password hashes and UUIDs)
+- React state (`useState`, context) caches what the API returns
 
 ## Component Overview
 
@@ -73,9 +109,10 @@ src/
   App.tsx                 Chooses the page for the current path (conditional rendering)
   index.css               Tailwind + design tokens (ink, bone, blood red; Oswald/Inter/JetBrains Mono)
   data/
-    mock-data.ts          Mock datasets: accounts, profiles, classes, announcements, attendance
+    demo-accounts.ts      The seeded demo logins shown on the login screen
   lib/
-    store.tsx             DataProvider: all app data in useState, plus the functions that change it
+    api.ts                fetch wrapper for /api, and the sign-in token for the tab
+    store.tsx             DataProvider: loads data from the API into useState; the functions that change it
     router.tsx            Small hash router: Link, usePathname, useSearchParams, useRouter
     auth.ts               Profile type, safe redirect helper
     portal.ts             Portal types and helpers (upcoming classes, categories)
@@ -135,21 +172,36 @@ Signed-out visitors who open a portal page are sent to the login page and
 returned afterwards; members who open an admin page are sent to their own
 dashboard.
 
-## Mock Data Structure
+## Database
 
-Defined in [`src/data/mock-data.ts`](src/data/mock-data.ts) and loaded into
-`useState` by `DataProvider`:
+`server/schema.sql` defines the tables; `server/seed.sql` loads the starting
+data (8 accounts, 24 weekly classes, 4 announcements, about ten weeks of
+attendance). Every demo password is `ngsf2026`.
 
-| Dataset | Fields | Notes |
+| Table | Columns | Notes |
 | --- | --- | --- |
-| `initialAccounts` | `profileId, email, password` | Sign-in records (demo password `ngsf2026`). |
-| `initialProfiles` | `id, email, fullName, role, createdAt, birthDate, phone, emergencyContactName, emergencyContactPhone, avatarPath` | 8 people; `role` is `member` or `admin`. |
-| `initialClasses` | `id, day (1–7), startsAt ("HH:MM:SS"), name, tags[], label, status` | 24 weekly classes built from `src/lib/schedule.ts`. `status` is `scheduled` or `cancelled`. |
-| `initialAnnouncements` | `id, title, body, category, publishedAt, updatedAt` | `category`: `general`, `closure`, `schedule`, `tournament`. |
-| `initialAttendance` | `memberId, classId, classDate, recordedAt, recordedBy` | About ten weeks of history, generated from each member's regular training days. |
+| `profiles` | `id, email, password_hash, full_name, role, created_at, birth_date, phone, emergency_contact_name, emergency_contact_phone, avatar` | `role` is `member` or `admin`. Passwords are bcrypt hashes. |
+| `sessions` | `token, profile_id, created_at` | One row per signed-in browser; the token is sent as `Authorization: Bearer`. |
+| `classes` | `id, day (1–7), starts_at, name, tags[], label, status` | `status` is `scheduled` or `cancelled`. |
+| `announcements` | `id, title, body, category, published_at, updated_at` | `category`: `general`, `closure`, `schedule`, `tournament`. |
+| `attendance` | `member_id, class_id, class_date, recorded_at, recorded_by` | Links `profiles` and `classes`; one row per member per class per date. |
 
-`attendance` links to `profiles` and `classes` by id, the same way the
-database tables will in the next milestone.
+### API (`server/server.js`)
+
+| Method & path | Who | What it does |
+| --- | --- | --- |
+| `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout` | anyone | Create an account / sign in (returns a token) / sign out |
+| `PUT /api/auth/password` | signed in | Change own password |
+| `GET /api/me`, `PUT /api/me`, `PUT /api/me/photo` | signed in | Read or update own profile and photo |
+| `GET /api/classes`, `GET /api/announcements` | signed in | Timetable and announcements |
+| `GET /api/attendance` | signed in | Admins get everyone's; members only their own |
+| `POST /api/classes`, `PUT /api/classes/:id`, `PATCH /api/classes/:id` | admin | Add, edit, cancel/restore a class |
+| `POST /api/announcements`, `PUT /api/announcements/:id`, `DELETE /api/announcements/:id` | admin | Publish, edit, delete |
+| `GET /api/profiles` | admin | Every account |
+| `PUT /api/attendance` | admin | Replace the roster for one class on one date |
+
+The server checks every field and every permission; the React guards only
+choose which screen to show.
 
 ---
 

@@ -1,8 +1,8 @@
 /**
- * Account types and helpers. In this prototype accounts live in mock data
- * (src/data/mock-data.ts) and are held in React state by DataProvider
- * (src/lib/store.tsx); the access checks are the <RequireUser> and
- * <RequireAdmin> guards in src/components/guards.tsx.
+ * Account types and helpers. Accounts are stored in the PostgreSQL `profiles`
+ * table (server/schema.sql) and loaded by DataProvider (src/lib/store.tsx).
+ * The server checks every request; the <RequireUser> and <RequireAdmin>
+ * guards in src/components/guards.tsx only decide which screen to show.
  */
 
 export type Role = "member" | "admin";
@@ -17,7 +17,7 @@ export type Profile = {
   phone: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
-  /** A photo URL (an in-browser object URL once a member uploads one), or null. */
+  /** The member's photo as a data URL, or null. */
   avatarPath: string | null;
 };
 

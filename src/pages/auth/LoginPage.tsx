@@ -1,10 +1,8 @@
 import { AuthShell, authLink } from "@/components/auth-shell";
 import { LoginForm } from "@/components/auth-forms";
-import { DEMO_PASSWORD, initialProfiles } from "@/data/mock-data";
+import { DEMO_PASSWORD, demoAccounts } from "@/data/demo-accounts";
 import { safeNextPath } from "@/lib/auth";
 import { Link, useDocumentTitle, useSearchParams } from "@/lib/router";
-
-const demoAccounts = initialProfiles.filter((p) => p.id === "user-jordan" || p.id === "user-alex");
 
 export default function LoginPage() {
   useDocumentTitle("Log in — NGSF");
@@ -41,7 +39,7 @@ export default function LoginPage() {
         <p className="kicker">Prototype demo accounts</p>
         <ul className="mt-4 space-y-2 font-mono text-xs text-ash">
           {demoAccounts.map((p) => (
-            <li key={p.id} className="flex flex-wrap justify-between gap-2">
+            <li key={p.email} className="flex flex-wrap justify-between gap-2">
               <span className="uppercase tracking-[0.14em] text-blood">{p.role}</span>
               <span className="text-bone">{p.email}</span>
             </li>

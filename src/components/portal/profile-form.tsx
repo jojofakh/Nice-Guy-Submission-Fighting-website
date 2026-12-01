@@ -210,7 +210,7 @@ export function PhotoForm({ name, url }: { name: string; url: string | null }) {
           </form>
         ) : null}
       </div>
-      <p className="text-xs text-ash-dim">Square crop, any image format. In this prototype the photo stays in your browser.</p>
+      <p className="text-xs text-ash-dim">Square crop, any image format.</p>
       <FormError message={localError ?? state.error} />
       <FormSuccess message={state.ok ? state.message : undefined} />
     </div>
