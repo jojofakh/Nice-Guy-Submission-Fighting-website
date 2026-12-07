@@ -21,14 +21,15 @@ import ManageAnnouncements from './pages/admin/ManageAnnouncements';
 import RecordAttendance from './pages/admin/RecordAttendance';
 
 import * as sample from './data';
+import { todayString } from './utils';
 
 export default function App() {
   // All of the app's data lives here and is passed down to the pages as props
   // (lifting state up), so every page always shows the same data.
   const [accounts, setAccounts] = useState(sample.accounts);
-  const [classes] = useState(sample.classes);
-  const [announcements] = useState(sample.announcements);
-  const [attendance] = useState(sample.attendance);
+  const [classes, setClasses] = useState(sample.classes);
+  const [announcements, setAnnouncements] = useState(sample.announcements);
+  const [attendance, setAttendance] = useState(sample.attendance);
 
   // The account that is logged in, or null when nobody is.
   const [user, setUser] = useState(null);
@@ -63,6 +64,54 @@ export default function App() {
     setAccounts(prev => [...prev, newAccount]);
     setUser(newAccount);
     return '';
+  }
+
+  // ----- Classes (admin) -----
+  function handleAddClass(classData) {
+    const newClass = { ...classData, id: Date.now(), cancelled: false };
+    setClasses(prev => [...prev, newClass]);
+  }
+
+  function handleUpdateClass(updated) {
+    setClasses(prev => prev.map(c => (c.id === updated.id ? updated : c)));
+  }
+
+  // Cancel a class, or restore it if it is already cancelled.
+  function handleToggleCancel(classId) {
+    setClasses(prev => prev.map(c => (c.id === classId ? { ...c, cancelled: !c.cancelled } : c)));
+  }
+
+  function handleDeleteClass(classId) {
+    setClasses(prev => prev.filter(c => c.id !== classId));
+  }
+
+  // ----- Announcements (admin) -----
+  function handleAddAnnouncement(data) {
+    const newAnnouncement = { ...data, id: Date.now(), date: todayString() };
+    setAnnouncements(prev => [...prev, newAnnouncement]);
+  }
+
+  function handleUpdateAnnouncement(updated) {
+    setAnnouncements(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+  }
+
+  function handleDeleteAnnouncement(id) {
+    setAnnouncements(prev => prev.filter(a => a.id !== id));
+  }
+
+  // ----- Attendance (admin) -----
+  // Replaces the list of members for one class on one date.
+  function handleSaveAttendance(classId, date, memberIds) {
+    setAttendance(prev => {
+      const others = prev.filter(record => !(record.classId === classId && record.date === date));
+      const newRecords = memberIds.map((memberId, index) => ({
+        id: Date.now() + index,
+        memberId,
+        classId,
+        date
+      }));
+      return [...others, ...newRecords];
+    });
   }
 
   return (
@@ -114,10 +163,61 @@ export default function App() {
             }
           />
 
-          <Route path="/admin" element={<AdminDashboard />} />
-          <Route path="/admin/classes" element={<ManageClasses />} />
-          <Route path="/admin/announcements" element={<ManageAnnouncements />} />
-          <Route path="/admin/attendance" element={<RecordAttendance />} />
+          {/* Admin pages: admins only */}
+          <Route
+            path="/admin"
+            element={
+              <RequireLogin user={user} adminOnly>
+                <AdminDashboard
+                  user={user}
+                  accounts={accounts}
+                  classes={classes}
+                  announcements={announcements}
+                  attendance={attendance}
+                />
+              </RequireLogin>
+            }
+          />
+          <Route
+            path="/admin/classes"
+            element={
+              <RequireLogin user={user} adminOnly>
+                <ManageClasses
+                  classes={classes}
+                  onAddClass={handleAddClass}
+                  onUpdateClass={handleUpdateClass}
+                  onToggleCancel={handleToggleCancel}
+                  onDeleteClass={handleDeleteClass}
+                />
+              </RequireLogin>
+            }
+          />
+          <Route
+            path="/admin/announcements"
+            element={
+              <RequireLogin user={user} adminOnly>
+                <ManageAnnouncements
+                  announcements={announcements}
+                  onAddAnnouncement={handleAddAnnouncement}
+                  onUpdateAnnouncement={handleUpdateAnnouncement}
+                  onDeleteAnnouncement={handleDeleteAnnouncement}
+                />
+              </RequireLogin>
+            }
+          />
+          <Route
+            path="/admin/attendance"
+            element={
+              <RequireLogin user={user} adminOnly>
+                <RecordAttendance
+                  classes={classes}
+                  accounts={accounts}
+                  attendance={attendance}
+                  onSaveAttendance={handleSaveAttendance}
+                />
+              </RequireLogin>
+            }
+          />
 
           <Route path="*" element={<NotFound />} />
         </Routes>
