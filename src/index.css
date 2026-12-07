@@ -1,140 +1,616 @@
-@import "tailwindcss";
-
-/* ---------------------------------------------------------------------------
-   Design tokens. The palette stays deliberately plain — near-black, bone
-   white, and the crimson pulled from the NGSF logo. Every accent on the site
-   is one of these three, which is what keeps the look calm at scale.
-   --------------------------------------------------------------------------- */
-@theme {
-  --color-ink: #08090b;
-  --color-surface: #0d0f12;
-  --color-surface-2: #14171b;
-  --color-line: #23272d;
-  --color-line-bright: #33383f;
-  --color-bone: #f5f5f6;
-  --color-ash: #9ca0a8;
-  --color-ash-dim: #6b6f77;
-  --color-blood: #c8102e;
-  --color-blood-bright: #ef2444;
-
-  --font-display: "Oswald", "Arial Narrow", sans-serif;
-  --font-sans: "Inter", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+/* ---------- Colors and fonts ---------- */
+:root {
+  --black: #08090b;
+  --dark: #121417;
+  --dark-2: #1b1e23;
+  --border: #2c3036;
+  --white: #f5f5f6;
+  --gray: #a0a4ab;
+  --red: #c8102e;
+  --red-light: #ef2444;
+  --green: #3fb96b;
+  --heading-font: 'Oswald', 'Arial Narrow', sans-serif;
+  --body-font: 'Inter', Arial, sans-serif;
 }
 
-@layer base {
-  html {
-    scroll-behavior: smooth;
-    /* Offset anchor jumps so the sticky header never covers a heading. */
-    scroll-padding-top: 6rem;
-  }
-
-  body {
-    background-color: var(--color-ink);
-    color: var(--color-bone);
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-  }
-
-  ::selection {
-    background-color: var(--color-blood);
-    color: var(--color-bone);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--color-blood-bright);
-    outline-offset: 3px;
-  }
-
-  h1,
-  h2,
-  h3,
-  h4 {
-    font-family: var(--font-display);
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    text-transform: uppercase;
-    text-wrap: balance;
-  }
-
-  p {
-    text-wrap: pretty;
-  }
+* {
+  box-sizing: border-box;
 }
 
-/* ---------------------------------------------------------------------------
-   Shared primitives
-   --------------------------------------------------------------------------- */
+body {
+  margin: 0;
+  font-family: var(--body-font);
+  background-color: var(--black);
+  color: var(--white);
+  line-height: 1.5;
+}
 
-/** Eyebrow label: small mono caps used above section headings. */
-@utility kicker {
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  letter-spacing: 0.22em;
+h1,
+h2,
+h3 {
+  font-family: var(--heading-font);
   text-transform: uppercase;
-  color: var(--color-ash-dim);
+  letter-spacing: 0.02em;
+  margin: 0 0 12px;
 }
 
-/** Faint technical grid, used behind the hero and CTA bands. */
-@utility grid-lines {
-  background-image:
-    linear-gradient(to right, var(--color-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--color-line) 1px, transparent 1px);
-  background-size: 72px 72px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 75%);
+h1 {
+  font-size: 2.6rem;
+  line-height: 1.1;
 }
 
-/** Hairline diagonal hatch for the crimson accent bands. */
-@utility hatch {
-  background-image: repeating-linear-gradient(
-    45deg,
-    var(--color-blood) 0 1px,
-    transparent 1px 8px
-  );
+h2 {
+  font-size: 1.8rem;
 }
 
-/* ---------------------------------------------------------------------------
-   Scroll reveal. Elements start shifted and fade in when <Reveal> marks them
-   visible; anyone with reduced motion enabled sees them immediately.
-   --------------------------------------------------------------------------- */
-.reveal {
-  opacity: 0;
-  transform: translateY(18px);
-  transition:
-    opacity 0.7s var(--ease-out-expo),
-    transform 0.7s var(--ease-out-expo);
+h3 {
+  font-size: 1.15rem;
 }
 
-.reveal[data-visible="true"] {
-  opacity: 1;
-  transform: none;
+a {
+  color: var(--red-light);
 }
 
-/* With scripting off nothing ever flips data-visible, so opt out entirely. */
-@media (scripting: none) {
-  .reveal {
-    opacity: 1;
-    transform: none;
+/* ---------- Page layout ---------- */
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.content {
+  flex: 1;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 32px 20px 48px;
+}
+
+/* ---------- Nav bar (Flexbox) ---------- */
+.navbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 24px;
+  background-color: var(--dark);
+  border-bottom: 3px solid var(--red);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--white);
+  text-decoration: none;
+  font-family: var(--heading-font);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.brand img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nav-links a,
+.nav-links button {
+  color: var(--gray);
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 5px;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.nav-links a:hover {
+  color: var(--white);
+}
+
+/* NavLink adds the "active" class to the link for the current page. */
+.nav-links a.active {
+  color: var(--white);
+  background-color: var(--dark-2);
+}
+
+.nav-links .nav-button,
+.nav-links .nav-button.active {
+  background-color: var(--red);
+  color: var(--white);
+}
+
+.nav-user {
+  color: var(--gray);
+  font-size: 0.9rem;
+  padding: 0 8px;
+}
+
+/* ---------- Footer ---------- */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px;
+  background-color: var(--dark);
+  border-top: 1px solid var(--border);
+  color: var(--gray);
+  font-size: 0.9rem;
+}
+
+.footer p {
+  margin: 4px 0;
+}
+
+.footer strong {
+  color: var(--white);
+}
+
+.footer-small {
+  width: 100%;
+  font-size: 0.8rem;
+}
+
+/* ---------- Buttons ---------- */
+button,
+.button {
+  display: inline-block;
+  padding: 10px 16px;
+  background-color: var(--red);
+  color: var(--white);
+  border: 1px solid var(--red);
+  border-radius: 5px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  background-color: var(--red-light);
+}
+
+.button-outline,
+button.secondary {
+  background-color: transparent;
+  border-color: var(--border);
+  color: var(--white);
+}
+
+.button-outline:hover,
+button.secondary:hover {
+  background-color: var(--dark-2);
+}
+
+button.small {
+  padding: 5px 10px;
+  font-size: 0.85rem;
+}
+
+button.danger {
+  background-color: transparent;
+  border-color: var(--red);
+  color: var(--red-light);
+}
+
+button.danger:hover {
+  background-color: var(--red);
+  color: var(--white);
+}
+
+.nav-links button {
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.nav-links button:hover {
+  color: var(--white);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* ---------- Home page ---------- */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  padding: 32px 0 48px;
+}
+
+.hero-logo {
+  width: 220px;
+  max-width: 40%;
+}
+
+.eyebrow {
+  color: var(--red-light);
+  text-transform: uppercase;
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  margin: 0 0 8px;
+}
+
+.tagline {
+  font-family: var(--heading-font);
+  font-size: 1.3rem;
+  color: var(--gray);
+  margin-top: 0;
+}
+
+/* ---------- Cards (Grid) ---------- */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.card {
+  background-color: var(--dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.card p {
+  color: var(--gray);
+  margin: 0 0 8px;
+}
+
+.stat-number {
+  font-family: var(--heading-font);
+  font-size: 2.4rem;
+  color: var(--white);
+  line-height: 1;
+  margin: 4px 0;
+}
+
+.stat-label {
+  color: var(--gray);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-header p {
+  color: var(--gray);
+  margin: 0;
+}
+
+.two-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.center-box {
+  max-width: 420px;
+  margin: 40px auto;
+  text-align: center;
+}
+
+.muted {
+  color: var(--gray);
+}
+
+/* ---------- Forms ---------- */
+.form-card {
+  max-width: 440px;
+  margin: 20px auto;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 10px;
+  background-color: var(--black);
+  color: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+input[type='checkbox'] {
+  width: auto;
+  accent-color: var(--red);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--red);
+  border-color: var(--red);
+}
+
+textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.field-error {
+  color: var(--red-light);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.error {
+  background-color: rgba(200, 16, 46, 0.15);
+  border: 1px solid var(--red);
+  color: var(--white);
+  padding: 10px 14px;
+  border-radius: 5px;
+}
+
+.success {
+  background-color: rgba(63, 185, 107, 0.15);
+  border: 1px solid var(--green);
+  color: var(--white);
+  padding: 10px 14px;
+  border-radius: 5px;
+}
+
+.demo-accounts {
+  margin-top: 20px;
+  font-size: 0.9rem;
+  color: var(--gray);
+}
+
+.demo-accounts code {
+  color: var(--white);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.filters .form-field {
+  margin-bottom: 0;
+  min-width: 160px;
+}
+
+/* ---------- Lists and tables ---------- */
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.list li:last-child {
+  border-bottom: none;
+}
+
+.class-time {
+  font-weight: 700;
+  min-width: 80px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+th {
+  color: var(--gray);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cancelled {
+  text-decoration: line-through;
+  color: var(--gray);
+}
+
+/* Small colored labels */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  background-color: var(--dark-2);
+  border: 1px solid var(--border);
+  color: var(--gray);
+  text-decoration: none;
+}
+
+.badge-red {
+  border-color: var(--red);
+  color: var(--red-light);
+}
+
+.badge-green {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+/* ---------- Weekly schedule (Grid) ---------- */
+.week {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.day {
+  background-color: var(--dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.day.today {
+  border-color: var(--red);
+}
+
+.day h3 {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.session {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.session:last-child {
+  border-bottom: none;
+}
+
+.session p {
+  margin: 0;
+}
+
+.session .note {
+  color: var(--gray);
+  font-size: 0.85rem;
+}
+
+/* ---------- Announcements ---------- */
+.announcement {
+  margin-bottom: 14px;
+}
+
+.announcement-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--gray);
+  font-size: 0.85rem;
+}
+
+.announcement p {
+  color: var(--white);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.tabs button {
+  background-color: transparent;
+  border-color: var(--border);
+  color: var(--gray);
+}
+
+.tabs button.active {
+  background-color: var(--red);
+  border-color: var(--red);
+  color: var(--white);
+}
+
+/* ---------- Attendance checklist ---------- */
+.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.checklist label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 700px) {
+  h1 {
+    font-size: 2rem;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+  .hero {
+    flex-direction: column;
+    text-align: center;
   }
 
-  .reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
+  .hero .button-row {
+    justify-content: center;
   }
 
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+  .two-columns,
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .navbar {
+    justify-content: center;
   }
 }
